@@ -323,7 +323,8 @@ public class RandomWeather : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        int weatherDuration;
+        int slotDuration;
+        int plateauDuration = 30_000;
         int transitionDuration;
         bool firstTime = true;
         int DEBUGTOT = 0;
@@ -342,14 +343,14 @@ public class RandomWeather : BackgroundService
                 if (firstTime)
                 {
                     firstTime = false;
-                    weatherDuration = 0;
+                    slotDuration = 0;
                     transitionDuration = 0;
                 }
                 else
                 {
-                    weatherDuration = Random.Shared.Next(
-                        _configuration.MinWeatherDurationMilliseconds,
-                        _configuration.MaxWeatherDurationMilliseconds);
+                    slotDuration = Random.Shared.Next(
+                        _configuration.MinTransitionDurationMilliseconds,
+                        _configuration.MaxTransitionDurationMilliseconds);
                     
                     var currentRainIntensity = _previousRainIntensity;
                     var next = PickRandom();
@@ -367,14 +368,10 @@ public class RandomWeather : BackgroundService
                             durationMult = 0.7f + (Random.Shared.NextSingle() * 0.3f);
                     }
                     
-                    weatherDuration = (int)(weatherDuration * durationMult);
+                    slotDuration = (int)(slotDuration * durationMult);
+                    slotDuration = Math.Max(slotDuration, 120_000);
                     
-                    if (weatherDuration < 25000)
-                        weatherDuration = 25000;
-
-                    transitionDuration = Random.Shared.Next(
-                        _configuration.MinTransitionDurationMilliseconds,
-                        _configuration.MaxTransitionDurationMilliseconds);
+                    transitionDuration = slotDuration - plateauDuration;
 
                     DEBUGTOT++;
 
@@ -391,16 +388,15 @@ public class RandomWeather : BackgroundService
 
                     // Use the SAME cancellation token as the main weather delay.
                     var token = _weatherDelayCts?.Token ?? stoppingToken;
+                    var transitionSeconds = transitionDuration / 1000;
+                    var weatherToApply = next;
 
                     _ = Task.Run(async () =>
                     {
                         try
                         {
-                            await Task.Delay(150000, token);
-
-                            _weatherManager.SetCspWeather(
-                                next,
-                                transitionDuration / 1000);
+                            await Task.Delay(150_000, token);
+                            _weatherManager.SetCspWeather(weatherToApply, transitionSeconds);
                         }
                         catch (OperationCanceledException)
                         {
@@ -421,7 +417,7 @@ public class RandomWeather : BackgroundService
                 }
 
                 await Task.Delay(
-                    transitionDuration + weatherDuration,
+                    slotDuration,
                     _weatherDelayCts.Token);
             }
             catch (OperationCanceledException)
